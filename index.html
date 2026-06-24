@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="対戦決め">
+    <link rel="apple-touch-icon" href="https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Ogura_Hyakunin_Isshu.jpg/256px-Ogura_Hyakunin_Isshu.jpg">
+    <title>競技かるた 対戦決めアプリ</title>
+    <style>
+        /* アプリのような操作感にするためのCSS設定 */
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; 
+            padding: 20px; background-color: #f2f2f7; color: #333; 
+            /* テキストの誤選択を防止してアプリっぽくする */
+            -webkit-user-select: none; user-select: none;
+            /* タップ時の青いハイライトを消す */
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* 入力欄だけは文字選択できるようにする */
+        input, select { -webkit-user-select: auto; user-select: auto; }
+
+        h1 { color: #1c1c1e; font-size: 24px; text-align: center; }
+        h2 { color: #1c1c1e; font-size: 18px; border-bottom: 2px solid #007aff; padding-bottom: 5px; margin-bottom: 15px;}
+        
+        .global-control { background-color: #2c3e50; color: white; padding: 15px; border-radius: 12px; margin-bottom: 20px; display: flex; align-items: center; gap: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .global-control select { font-size: 18px; font-weight: bold; padding: 5px 10px; border-radius: 8px; }
+        
+        .card { background: #fff; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        input, select, button { padding: 12px; margin: 5px 0; font-size: 16px; border: 1px solid #d1d1d6; border-radius: 8px; }
+        input[type="checkbox"] { transform: scale(1.3); margin-right: 5px; }
+        
+        button { cursor: pointer; font-weight: bold; transition: 0.1s; }
+        .btn-primary { background-color: #007aff; color: white; border: none; }
+        .btn-primary:active { background-color: #005bb5; transform: scale(0.98); }
+        
+        .match-list { list-style: none; padding: 0; margin: 0; }
+        .match-list li { padding: 12px 8px; border-bottom: 1px solid #e5e5ea; display: flex; justify-content: space-between; align-items: center; }
+        .flex { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        
+        .delete-btn { background-color: #ff3b30; color: white; border: none; font-size: 12px; padding: 6px 12px; border-radius: 6px;}
+        .delete-btn:active { background-color: #c72c24; }
+        .warning-btn { background-color: #ff9500; color: white; border: none; font-size: 12px; padding: 6px 12px; border-radius: 6px;}
+        .warning-btn:active { background-color: #d67d00; }
+        .undo-btn { background-color: #8e8e93; color: white; border: none; font-size: 12px; padding: 6px 12px; border-radius: 6px;}
+        .undo-btn:active { background-color: #636366; }
+        
+        .toggle-btn { padding: 10px 18px; border-radius: 20px; border: none; font-weight: bold; font-size: 14px; }
+        .toggle-active { background-color: #34c759; color: white; }
+        .toggle-rest { background-color: #e5e5ea; color: #8e8e93; }
+        
+        .alert-box { background-color: #e5f0ff; padding: 12px; border-radius: 8px; border-left: 5px solid #007aff; margin-top: 10px; font-size: 14px;}
+        .reader-box { background-color: #f0f0ff; padding: 12px; border-radius: 8px; border-left: 5px solid #5856d6; margin-bottom: 10px; font-size: 15px; color: #333; }
+        .rest-list-item { background-color: #f2f2f7; color: #666; font-size: 14px; border-radius: 8px; margin-top: 5px; }
+        .solo-text { color: #8e8e93; font-weight: bold; margin-left: 10px; }
+    </style>
+</head>
+<body>
+
+    <h1>かるた対戦決め</h1>
+
+    <div class="global-control">
+        <label style="font-size: 18px; font-weight: bold;">現在の試合：</label>
+        <select id="roundSelect" onchange="onRoundChange()">
+            <option value="1">1本目</option>
+            <option value="2">2本目</option>
+            <option value="3">3本目</option>
+        </select>
+    </div>
+
+    <div class="card">
+        <div class="flex" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <h2 style="margin: 0; border: none;">1. <span id="displayRoundName">1</span>本目の参加者名簿</h2>
+            <div style="display: flex; gap: 5px;">
+                <button class="warning-btn" onclick="clearCurrentRoundPlayers()">この本目の全員を外す</button>
+                <button class="delete-btn" onclick="clearAllPlayers()">全データを消去</button>
+            </div>
+        </div>
+        
+        <div class="flex" style="background: #f9f9f9; padding: 12px; border-radius: 10px; border: 1px solid #e5e5ea;">
+            <input type="text" id="playerName" placeholder="名前を入力" style="flex: 1; min-width: 120px;">
+            <select id="playerRank">
+                <option value="1">A級</option>
+                <option value="2">B級</option>
+                <option value="3">C級</option>
+                <option value="4">D級</option>
+                <option value="5">E級</option>
+            </select>
+            <div style="font-size: 14px; display: flex; gap: 10px; font-weight: bold; padding: 0 5px;">
+                <label><input type="checkbox" id="joinR1" checked>1本</label>
+                <label><input type="checkbox" id="joinR2" checked>2本</label>
+                <label><input type="checkbox" id="joinR3" checked>3本</label>
+            </div>
+            <button class="btn-primary" onclick="addPlayer()">登録</button>
+        </div>
+        
+        <p style="font-size: 13px; color: #8e8e93; margin-top: 10px;">
+            現在の参加者: <span id="playerCount">0</span>人
+        </p>
+        <ul id="playerList" class="match-list"></ul>
+    </div>
+
+    <div class="card">
+        <div class="flex" style="justify-content: space-between; align-items: center;">
+            <h2 style="margin: 0; border: none;">2. 対戦を組む・設定</h2>
+            <button class="btn-primary" onclick="resetCurrentRound()" style="background-color: #ff3b30; padding: 8px 12px; font-size: 14px;">この本目を一括リセット</button>
+        </div>
+
+        <div style="margin-top: 15px;">
+            <p style="margin: 5px 0; font-size: 14px; font-weight: bold; color: #666;">タップで「お休み」を設定</p>
+            <div id="restSettings" class="flex" style="gap: 8px;">
+                <span style="color:#999; font-size:14px;">参加者がいません</span>
+            </div>
+        </div>
+        
+        <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #e5e5ea;">
+            <strong style="color: #1c1c1e;">手動モード（先に特定の人だけ組む）：</strong><br>
+            <div style="margin: 10px 0;">
+                <select id="manualP1"><option value="">選手1</option></select> vs 
+                <select id="manualP2"><option value="">選手2</option></select>
+                <button class="btn-primary" onclick="manualMatch()" style="background-color: #ff9500;">対戦を追加</button>
+            </div>
+            <div style="background-color: #f9f9f9; padding: 12px; border-radius: 8px; border: 1px solid #e5e5ea; margin-bottom: 10px;">
+                <strong>1人どり設定：</strong>
+                <select id="manualSolo"><option value="">選手を選択</option></select>
+                <button class="btn-primary" onclick="setSolo()" style="background-color: #8e8e93;">追加</button>
+            </div>
+            <div style="background-color: #f0f0ff; padding: 12px; border-radius: 8px; border: 1px solid #e0e0ff;">
+                <strong>読手設定：</strong>
+                <select id="manualReader"><option value="">選手を選択</option></select>
+                <button class="btn-primary" onclick="setReader()" style="background-color: #5856d6;">追加</button>
+            </div>
+        </div>
+
+        <div style="margin-top: 25px;">
+            <strong style="color: #1c1c1e;">自動モード（残りの人で組む）：</strong><br>
+            <button class="btn-primary" onclick="autoMatch('rank')" style="width: 100%; padding: 15px; margin-top: 10px; font-size: 16px;">残りを近い級同士でペア</button>
+            <button class="btn-primary" onclick="autoMatch('random')" style="background-color: #34c759; width: 100%; padding: 15px; margin-top: 10px; font-size: 16px;">残りをランダムでペア</button>
+        </div>
+    </div>
+
+    <div class="card" style="border-top: 4px solid #34c759;">
+        <h2 style="border:none;">3. 対戦表（全結果）</h2>
+        <div id="results">
+            <h3 style="color:#007aff;">1本目</h3>
+            <div id="reader-round1" class="reader-box" style="display:none;"></div>
+            <ul id="round1" class="match-list"></ul>
+            <div id="alert-round1" class="alert-box" style="display:none;"></div>
+            
+            <h3 style="color:#007aff; margin-top: 30px;">2本目</h3>
+            <div id="reader-round2" class="reader-box" style="display:none;"></div>
+            <ul id="round2" class="match-list"></ul>
+            <div id="alert-round2" class="alert-box" style="display:none;"></div>
+            
+            <h3 style="color:#007aff; margin-top: 30px;">3本目</h3>
+            <div id="reader-round3" class="reader-box" style="display:none;"></div>
+            <ul id="round3" class="match-list"></ul>
+            <div id="alert-round3" class="alert-box" style="display:none;"></div>
+        </div>
+        <button class="delete-btn" onclick="resetMatches()" style="margin-top: 30px; font-size: 16px; padding: 15px; width:100%; font-weight:bold;">すべての対戦記録をリセット</button>
+    </div>
+
+<script>
+    let players = [];
+    let matchHistory = new Set();
+    let matches = { 1: [], 2: [], 3: [] };
+    let soloMatches = { 1: [], 2: [], 3: [] };
+    let readers = { 1: [], 2: [], 3: [] };
+    let playerIdCounter = 1;
+
+    const rankLabel = { 1: 'A', 2: 'B', 3: 'C', 4: 'D', 5: 'E' };
+
+    function addPlayer() {
+        const nameInput = document.getElementById('playerName');
+        const rankInput = document.getElementById('playerRank');
+        const name = nameInput.value.trim();
+        
+        const j1 = document.getElementById('joinR1').checked;
+        const j2 = document.getElementById('joinR2').checked;
+        const j3 = document.getElementById('joinR3').checked;
+
+        if (!name) return alert("名前を入力してください");
+        if (!j1 && !j2 && !j3) return alert("参加する試合を少なくとも1つ選択してください");
+
+        let existingPlayer = players.find(p => p.name === name);
+        
+        if (existingPlayer) {
+            existingPlayer.rank = parseInt(rankInput.value); 
+            if(j1) existingPlayer.active[1] = true;
+            if(j2) existingPlayer.active[2] = true;
+            if(j3) existingPlayer.active[3] = true;
+        } else {
+            const player = { 
+                id: playerIdCounter++, 
+                name: name, 
+                rank: parseInt(rankInput.value),
+                active: { 1: j1, 2: j2, 3: j3 },
+                rest: { 1: false, 2: false, 3: false }
+            };
+            players.push(player);
+        }
+        
+        nameInput.value = '';
+        document.getElementById('joinR1').checked = true;
+        document.getElementById('joinR2').checked = true;
+        document.getElementById('joinR3').checked = true;
+        
+        updateAllViews();
+    }
+
+    function removePlayer(id) {
+        const currentRound = parseInt(document.getElementById('roundSelect').value);
+        const player = players.find(p => p.id === id);
+        
+        if(!confirm(`${player.name}さんを${currentRound}本目（およびそれ以降）から外しますか？\n※前の試合の記録は残ります。`)) return;
+
+        for (let r = currentRound; r <= 3; r++) {
+            player.active[r] = false; 
+            
+            matches[r] = matches[r].filter(pair => {
+                if (pair[0].id === id || pair[1].id === id) {
+                    matchHistory.delete(getPairKey(pair[0].id, pair[1].id));
+                    return false; 
+                }
+                return true;
+            });
+            soloMatches[r] = soloMatches[r].filter(p => p.id !== id);
+            readers[r] = readers[r].filter(p => p.id !== id);
+        }
+        updateAllViews();
+    }
+
+    function clearCurrentRoundPlayers() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        if(!confirm(`本当に ${round}本目 の参加者を全員外しますか？\n（※対戦もリセットされます。他の本目には残ります）`)) return;
+
+        players.forEach(p => {
+            p.active[round] = false;
+        });
+
+        matches[round].forEach(pair => {
+            matchHistory.delete(getPairKey(pair[0].id, pair[1].id));
+        });
+        matches[round] = [];
+        soloMatches[round] = [];
+        readers[round] = [];
+
+        updateAllViews();
+    }
+
+    function clearAllPlayers() {
+        if(!confirm("すべての参加者名簿と対戦記録を完全に消去しますか？\n（※この操作は元に戻せません！）")) return;
+
+        players = [];
+        matchHistory.clear();
+        matches = { 1: [], 2: [], 3: [] };
+        soloMatches = { 1: [], 2: [], 3: [] };
+        readers = { 1: [], 2: [], 3: [] };
+        playerIdCounter = 1;
+
+        updateAllViews();
+    }
+
+    function toggleRest(playerId) {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        const player = players.find(p => p.id === playerId);
+        if(player) {
+            player.rest[round] = !player.rest[round]; 
+            updateAllViews();
+        }
+    }
+
+    function removeMatch(round, id1, id2) {
+        matches[round] = matches[round].filter(pair => !(pair[0].id === id1 && pair[1].id === id2));
+        matchHistory.delete(getPairKey(id1, id2));
+        updateAllViews();
+    }
+
+    function removeSolo(round, id) {
+        soloMatches[round] = soloMatches[round].filter(p => p.id !== id);
+        updateAllViews();
+    }
+
+    function removeReader(round, id) {
+        readers[round] = readers[round].filter(p => p.id !== id);
+        updateAllViews();
+    }
+
+    function updateAllViews() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        document.getElementById('displayRoundName').textContent = round;
+
+        const list = document.getElementById('playerList');
+        list.innerHTML = '';
+        
+        const activePlayers = players.filter(p => p.active[round]);
+        
+        activePlayers.forEach(p => {
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <span><strong>${p.name}</strong> <span style="font-size:14px; color:#666;">(${rankLabel[p.rank]}級)</span></span>
+                <button class="delete-btn" onclick="removePlayer(${p.id})">この本目から外す</button>
+            `;
+            list.appendChild(li);
+        });
+        document.getElementById('playerCount').textContent = activePlayers.length;
+
+        const restDiv = document.getElementById('restSettings');
+        restDiv.innerHTML = '';
+        if(activePlayers.length === 0) {
+            restDiv.innerHTML = '<span style="color:#999; font-size:14px;">参加者がいません</span>';
+        } else {
+            activePlayers.forEach(p => {
+                const btn = document.createElement('button');
+                const isResting = p.rest[round];
+                btn.className = isResting ? 'toggle-btn toggle-rest' : 'toggle-btn toggle-active';
+                btn.textContent = p.name + (isResting ? ' (休)' : ' (参)');
+                btn.onclick = () => toggleRest(p.id);
+                restDiv.appendChild(btn);
+            });
+        }
+
+        let pairedPlayerIds = new Set();
+        matches[round].forEach(pair => {
+            pairedPlayerIds.add(pair[0].id);
+            pairedPlayerIds.add(pair[1].id);
+        });
+        soloMatches[round].forEach(p => {
+            pairedPlayerIds.add(p.id);
+        });
+        readers[round].forEach(p => {
+            pairedPlayerIds.add(p.id);
+        });
+
+        const p1 = document.getElementById('manualP1');
+        const p2 = document.getElementById('manualP2');
+        const pSolo = document.getElementById('manualSolo');
+        const pReader = document.getElementById('manualReader');
+        
+        p1.innerHTML = '<option value="">選手1</option>';
+        p2.innerHTML = '<option value="">選手2</option>';
+        pSolo.innerHTML = '<option value="">選手を選択</option>';
+        pReader.innerHTML = '<option value="">選手を選択</option>';
+        
+        activePlayers.filter(p => !p.rest[round] && !pairedPlayerIds.has(p.id)).forEach(p => {
+            const optionHTML = `<option value="${p.id}">${p.name} (${rankLabel[p.rank]}級)</option>`;
+            p1.innerHTML += optionHTML;
+            p2.innerHTML += optionHTML;
+            pSolo.innerHTML += optionHTML;
+            pReader.innerHTML += optionHTML;
+        });
+
+        renderMatches();
+    }
+
+    function onRoundChange() {
+        updateAllViews();
+    }
+
+    function getPairKey(id1, id2) {
+        return id1 < id2 ? `${id1}-${id2}` : `${id2}-${id1}`;
+    }
+
+    function autoMatch(mode) {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        
+        let pairedPlayerIds = new Set();
+        matches[round].forEach(pair => {
+            pairedPlayerIds.add(pair[0].id);
+            pairedPlayerIds.add(pair[1].id);
+        });
+        soloMatches[round].forEach(p => {
+            pairedPlayerIds.add(p.id);
+        });
+        readers[round].forEach(p => {
+            pairedPlayerIds.add(p.id);
+        });
+
+        let availablePlayers = players.filter(p => p.active[round] && !p.rest[round] && !pairedPlayerIds.has(p.id)).sort(() => Math.random() - 0.5);
+
+        if (availablePlayers.length < 2) return alert("自動で組める残りの選手が2名未満です。");
+
+        if (mode === 'rank') {
+            availablePlayers.sort((a, b) => a.rank - b.rank); 
+        }
+
+        let usedThisRound = new Set();
+
+        for (let i = 0; i < availablePlayers.length; i++) {
+            let p1 = availablePlayers[i];
+            if (usedThisRound.has(p1.id)) continue;
+
+            let bestP2 = null;
+            let bestDiff = 999;
+
+            for (let j = i + 1; j < availablePlayers.length; j++) {
+                let p2 = availablePlayers[j];
+                if (usedThisRound.has(p2.id)) continue;
+
+                let pairKey = getPairKey(p1.id, p2.id);
+                if (matchHistory.has(pairKey)) continue;
+
+                let diff = Math.abs(p1.rank - p2.rank);
+                
+                if (mode === 'random') {
+                    bestP2 = p2;
+                    break; 
+                } else {
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        bestP2 = p2;
+                    }
+                    if (diff === 0) break;
+                }
+            }
+
+            if (bestP2) {
+                matches[round].push([p1, bestP2]);
+                usedThisRound.add(p1.id);
+                usedThisRound.add(bestP2.id);
+                matchHistory.add(getPairKey(p1.id, bestP2.id));
+            }
+        }
+        
+        updateAllViews();
+    }
+
+    function manualMatch() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        const id1 = parseInt(document.getElementById('manualP1').value);
+        const id2 = parseInt(document.getElementById('manualP2').value);
+
+        if (!id1 || !id2 || id1 === id2) return alert("異なる2名の選手を選択してください");
+
+        const pairKey = getPairKey(id1, id2);
+        if (matchHistory.has(pairKey)) {
+            return alert("この組み合わせはすでに別の本目（またはこの本目）で組まれています！");
+        }
+
+        const p1 = players.find(p => p.id === id1);
+        const p2 = players.find(p => p.id === id2);
+
+        matches[round].push([p1, p2]);
+        matchHistory.add(pairKey);
+        updateAllViews();
+    }
+
+    function setSolo() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        const id = parseInt(document.getElementById('manualSolo').value);
+        
+        if (!id) return alert("選手を選択してください");
+
+        const p = players.find(p => p.id === id);
+        soloMatches[round].push(p);
+        updateAllViews();
+    }
+
+    function setReader() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        const id = parseInt(document.getElementById('manualReader').value);
+        
+        if (!id) return alert("読手に設定する選手を選択してください");
+
+        const p = players.find(p => p.id === id);
+        readers[round].push(p);
+        updateAllViews();
+    }
+
+    function resetCurrentRound() {
+        const round = parseInt(document.getElementById('roundSelect').value);
+        if(!confirm(`${round}本目の対戦ペア、1人どり、読手をすべてリセットしますか？`)) return;
+        
+        matches[round].forEach(pair => {
+            matchHistory.delete(getPairKey(pair[0].id, pair[1].id));
+        });
+        matches[round] = [];
+        soloMatches[round] = [];
+        readers[round] = [];
+        updateAllViews();
+    }
+
+    function resetMatches() {
+        if(!confirm("すべての対戦記録をリセットしますか？（名簿は残ります）")) return;
+        matches = { 1: [], 2: [], 3: [] };
+        soloMatches = { 1: [], 2: [], 3: [] };
+        readers = { 1: [], 2: [], 3: [] };
+        matchHistory.clear();
+        updateAllViews();
+    }
+
+    function renderMatches() {
+        for (let r = 1; r <= 3; r++) {
+            const list = document.getElementById(`round${r}`);
+            const alertBox = document.getElementById(`alert-round${r}`);
+            const readerBox = document.getElementById(`reader-round${r}`);
+            list.innerHTML = '';
+            
+            let pairedPlayerIds = new Set();
+            
+            if (readers[r].length > 0) {
+                let readerHtml = `🎤 <strong>読手:</strong> `;
+                readers[r].forEach(p => {
+                    pairedPlayerIds.add(p.id);
+                    readerHtml += `<span style="display:inline-block; margin: 2px 5px; background:#fff; padding:3px 8px; border-radius:15px; border:1px solid #cce;">${p.name} <button onclick="removeReader(${r}, ${p.id})" style="border:none; background:none; color:#ff3b30; cursor:pointer; font-weight:bold; font-size:16px; padding:0; margin-left:5px; line-height:1;">×</button></span>`;
+                });
+                readerBox.innerHTML = readerHtml;
+                readerBox.style.display = 'block';
+            } else {
+                readerBox.style.display = 'none';
+            }
+            
+            matches[r].forEach(pair => {
+                pairedPlayerIds.add(pair[0].id);
+                pairedPlayerIds.add(pair[1].id);
+                
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <div style="font-size:16px;"><strong>${pair[0].name}</strong> <span style="font-size:13px;color:#666;">(${rankLabel[pair[0].rank]}級)</span> <span style="color:#ff3b30; font-weight:bold; margin:0 8px;">VS</span> <strong>${pair[1].name}</strong> <span style="font-size:13px;color:#666;">(${rankLabel[pair[1].rank]}級)</span></div>
+                    <button class="undo-btn" onclick="removeMatch(${r}, ${pair[0].id}, ${pair[1].id})">取消</button>
+                `;
+                list.appendChild(li);
+            });
+
+            soloMatches[r].forEach(p => {
+                pairedPlayerIds.add(p.id);
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <div style="font-size:16px;"><strong>${p.name}</strong> <span style="font-size:13px;color:#666;">(${rankLabel[p.rank]}級)</span> <span class="solo-text">(1人どり)</span></div>
+                    <button class="undo-btn" onclick="removeSolo(${r}, ${p.id})">取消</button>
+                `;
+                list.appendChild(li);
+            });
+
+            if (matches[r].length === 0 && soloMatches[r].length === 0) {
+                list.innerHTML = '<li style="color:#999; font-size:14px; border:none; padding: 15px;">まだ対戦がありません</li>';
+            }
+
+            let restingPlayers = players.filter(p => p.active[r] && p.rest[r]);
+            if (restingPlayers.length > 0) {
+                const restNames = restingPlayers.map(p => `${p.name} (${rankLabel[p.rank]}級)`).join('、 ');
+                const li = document.createElement('li');
+                li.className = 'rest-list-item';
+                li.innerHTML = `<div>💤 <strong>お休み:</strong> ${restNames}</div>`;
+                list.appendChild(li);
+            }
+
+            let leftOverPlayers = players.filter(p => p.active[r] && !p.rest[r] && !pairedPlayerIds.has(p.id));
+            if (leftOverPlayers.length > 0) {
+                const names = leftOverPlayers.map(p => `${p.name} (${rankLabel[p.rank]}級)`).join('、 ');
+                alertBox.innerHTML = `ℹ️ まだ対戦が組まれていない人 (余り): <strong>${names}</strong>`;
+                alertBox.style.display = 'block';
+            } else {
+                alertBox.style.display = 'none';
+            }
+        }
+    }
+
+    updateAllViews();
+</script>
+
+</body>
+</html>
